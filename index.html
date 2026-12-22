@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SAJ Visit Tracker Dashboard</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#17212b;background:#f4f7f9}body{margin:0;padding:22px}.wrap{max-width:1100px;margin:auto}
+header,.panel,.stat{background:white;border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 2px 12px #1220330c}
+h1{margin:0 0 6px;color:#14566d}.muted{color:#647482}.controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+button{background:#176b87;color:white;border:0;border-radius:9px;padding:11px 15px;cursor:pointer}input{padding:9px;border:1px solid #ccd5dc;border-radius:8px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.stat strong{display:block;font-size:26px;color:#14566d;margin-top:8px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:11px;border-bottom:1px solid #e5eaee;font-size:14px}th{color:#536675}
+@media(max-width:600px){body{padding:12px}.tablewrap{overflow:auto}}
+</style></head><body><div class="wrap">
+<header><h1>SAJ Visit Tracker</h1><div class="muted">Offline dashboard · Your imported data stays in this browser tab.</div></header>
+<section class="panel"><div class="controls">
+<label>Import phone JSON <input id="file" type="file" accept=".json,application/json"></label>
+<label>From <input id="from" type="date"></label><label>To <input id="to" type="date"></label>
+<button id="csv">Export Excel CSV</button><button id="pdf">Print / Save PDF</button>
+</div><p id="msg" class="muted">Import the JSON file exported by the Android app.</p></section>
+<div class="stats">
+<div class="stat">GPS samples<strong id="samples">0</strong></div><div class="stat">Approx. stops<strong id="stops">0</strong></div>
+<div class="stat">Tracked days<strong id="days">0</strong></div><div class="stat">Distance<strong id="distance">0 km</strong></div>
+</div>
+<section class="panel"><h2>Visit / stop summary</h2><div class="tablewrap"><table><thead><tr><th>Date</th><th>Approx. place (coordinates)</th><th>Arrived</th><th>Last sample</th><th>Duration</th><th>Samples</th></tr></thead><tbody id="rows"><tr><td colspan="6">No data loaded.</td></tr></tbody></table></div></section>
+<p class="muted">Stop detection is approximate: nearby GPS samples are grouped. Review before submitting as an official service report.</p>
+</div>
+<script>
+let raw=[];
+const $=id=>document.getElementById(id);
+const day=t=>new Date(t).toLocaleDateString();
+const dt=t=>new Date(t).toLocaleString();
+function km(a,b){const R=6371,rad=x=>x*Math.PI/180,d1=rad(b.latitude-a.latitude),d2=rad(b.longitude-a.longitude),x=Math.sin(d1/2)**2+Math.cos(rad(a.latitude))*Math.cos(rad(b.latitude))*Math.sin(d2/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function selected(){let f=$('from').value?new Date($('from').value+'T00:00:00').getTime():0,t=$('to').value?new Date($('to').value+'T23:59:59').getTime():Infinity;return raw.filter(p=>p.timestamp>=f&&p.timestamp<=t).sort((a,b)=>a.timestamp-b.timestamp)}
+function render(){
+ let pts=selected(), groups=[];
+ for(const p of pts){let g=groups[groups.length-1];if(!g||day(p.timestamp)!==day(g.last.timestamp)||km(g.last,p)>.15){groups.push({first:p,last:p,n:1,lat:p.latitude,lon:p.longitude});}else{g.last=p;g.n++;g.lat+=(p.latitude-g.lat)/g.n;g.lon+=(p.longitude-g.lon)/g.n;}}
+ $('samples').textContent=pts.length;$('stops').textContent=groups.length;$('days').textContent=new Set(pts.map(p=>day(p.timestamp))).size;
+ let d=0;for(let i=1;i<pts.length;i++)d+=km(pts[i-1],pts[i]);$('distance').textContent=d.toFixed(1)+' km';
+ $('rows').innerHTML=groups.length?groups.map(g=>`<tr><td>${day(g.first.timestamp)}</td><td>${g.lat.toFixed(5)}, ${g.lon.toFixed(5)}</td><td>${dt(g.first.timestamp)}</td><td>${dt(g.last.timestamp)}</td><td>${Math.max(0,Math.round((g.last.timestamp-g.first.timestamp)/60000))} min</td><td>${g.n}</td></tr>`).join(''):'<tr><td colspan="6">No data for this date range.</td></tr>';
+ $('msg').textContent=raw.length+' GPS samples imported. Stops are approximate.';
+ window.currentGroups=groups;
+}
+$('file').addEventListener('change',async e=>{try{raw=JSON.parse(await e.target.files[0].text());if(!Array.isArray(raw))throw Error('Expected a JSON array');render()}catch(err){$('msg').textContent='Could not read file: '+err.message}});
+$('from').addEventListener('change',render);$('to').addEventListener('change',render);
+$('csv').onclick=()=>{let rows=[['Date','Latitude','Longitude','Arrival','Last sample','Duration minutes','Samples']];(window.currentGroups||[]).forEach(g=>rows.push([day(g.first.timestamp),g.lat,g.lon,dt(g.first.timestamp),dt(g.last.timestamp),Math.round((g.last.timestamp-g.first.timestamp)/60000),g.n]));let csv=rows.map(r=>r.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(',')).join('\\r\\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='SAJ_visit_report.csv';a.click();URL.revokeObjectURL(a.href)};
+$('pdf').onclick=()=>window.print();
+</script></body></html>
